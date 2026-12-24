@@ -7,6 +7,14 @@ export default defineConfig(({ comand, mode }) => {
             global: true,
             environment: "jsdom",
             setupFiles: ["./vite.setup.js"],
+            server: {
+                deps: {
+                    external: [
+                        /assets\/lib\/vendor\/pdfjs\/pdf\.js$/,
+                        /assets\/lib\/vendor\/pdfjs\/pdf\.worker\.js$/,
+                    ],
+                },
+            },
         }
     };
 });
