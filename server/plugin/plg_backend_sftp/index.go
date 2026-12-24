@@ -13,7 +13,12 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-var SftpCache AppCache
+var (
+	SftpCache AppCache
+
+	ErrHostKeyRequired = NewError("A host key is required to verify the SFTP server", 400)
+	ErrHostKeyMismatch = NewError("The SFTP server host key doesn't match", 400)
+)
 
 type Sftp struct {
 	SSHClient  *ssh.Client
@@ -57,6 +62,10 @@ func (s Sftp) Init(params map[string]string, app *App) (IBackend, error) {
 	}
 	if p.port == "" {
 		p.port = "22"
+	}
+	hostkey := strings.TrimSpace(params["hostkey"])
+	if hostkey == "" {
+		return nil, ErrHostKeyRequired
 	}
 
 	c := SftpCache.Get(params)
@@ -150,28 +159,26 @@ func (s Sftp) Init(params map[string]string, app *App) (IBackend, error) {
 		}
 	}
 
+	var hostKeyErr error
 	config := &ssh.ClientConfig{
 		User: p.username,
 		Auth: auth,
 		HostKeyCallback: func(hostname string, remote net.Addr, key ssh.PublicKey) error {
-			if params["hostkey"] == "" {
-				return nil
-			}
 			fsha := ssh.FingerprintSHA256(key)
-			if fsha == params["hostkey"] {
-				return nil
-			}
-			fmd := ssh.FingerprintLegacyMD5(key)
-			if fmd == params["hostkey"] {
+			if hostkey != "" && (fsha == hostkey || ssh.FingerprintLegacyMD5(key) == hostkey) {
 				return nil
 			}
 			Log.Debug("plg_backend_sftp::fingerprint host key isn't correct on %s => '%s'", hostname, fsha)
-			return ErrNotValid
+			hostKeyErr = ErrHostKeyMismatch
+			return hostKeyErr
 		},
 	}
 
 	client, err := ssh.Dial("tcp", addr, config)
 	if err != nil {
+		if hostKeyErr != nil {
+			return &s, hostKeyErr
+		}
 		config.User = strings.ToLower(p.username)
 		client, err = ssh.Dial("tcp", addr, config)
 		if err != nil {
@@ -219,10 +226,16 @@ func (b Sftp) LoginForm() Form {
 				Placeholder: "Password",
 			},
 			FormElement{
+				Name:        "hostkey",
+				Type:        "text",
+				Placeholder: "Host key fingerprint*",
+				Required:    true,
+			},
+			FormElement{
 				Name:        "advanced",
 				Type:        "enable",
 				Placeholder: "Advanced",
-				Target:      []string{"sftp_path", "sftp_port", "sftp_passphrase", "sftp_hostkey"},
+				Target:      []string{"sftp_path", "sftp_port", "sftp_passphrase"},
 			},
 			FormElement{
 				Id:          "sftp_path",
@@ -241,12 +254,6 @@ func (b Sftp) LoginForm() Form {
 				Name:        "passphrase",
 				Type:        "password",
 				Placeholder: "Passphrase",
-			},
-			FormElement{
-				Id:          "sftp_hostkey",
-				Name:        "hostkey",
-				Type:        "text",
-				Placeholder: "Host key",
 			},
 		},
 	}
