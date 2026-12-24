@@ -160,11 +160,11 @@ func CanManageShare(fn HandlerFunc) HandlerFunc {
 
 		id := GenerateID(ctx.Session)
 		if s.Backend == id {
-			if s.CanShare == true {
+			if s.CanShare == true && ctx.Share.Id != "" && ctx.Share.CanShare == true {
 				fn(ctx, res, req)
 				return
 			}
-			Log.Debug("middleware::session::share 'permission denied - s.CanShare[%+v] s.Backend[%s]'", s.CanShare, s.Backend)
+			Log.Debug("middleware::session::share 'permission denied - s.CanShare[%+v] ctx.Share.CanShare[%+v] s.Backend[%s]'", s.CanShare, ctx.Share.CanShare, s.Backend)
 		} else {
 			Log.Debug("middleware::session::share 'permission denied - s.CanShare[%+v] s.Backend[%s] GenerateID[%s]'", s.CanShare, s.Backend, id)
 		}

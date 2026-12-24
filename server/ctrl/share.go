@@ -7,6 +7,7 @@ import (
 	. "github.com/mickael-kerjean/filestash/server/common"
 	"github.com/mickael-kerjean/filestash/server/model"
 	"net/http"
+	"path/filepath"
 	"strings"
 )
 
@@ -85,12 +86,71 @@ func ShareUpsert(ctx *App, res http.ResponseWriter, req *http.Request) {
 		CanWrite:     NewBoolFromInterface(ctx.Body["can_write"]),
 		CanUpload:    NewBoolFromInterface(ctx.Body["can_upload"]),
 	}
+	if ctx.Share.Id != "" {
+		if err := shareRestrictToGuest(ctx.Share, &s); err != nil {
+			Log.Debug("share::upsert::guest '%s'", err.Error())
+			SendErrorResult(res, err)
+			return
+		}
+	}
 	if err := model.ShareUpsert(&s); err != nil {
 		Log.Debug("share::upsert '%s'", err.Error())
 		SendErrorResult(res, err)
 		return
 	}
 	SendSuccessResult(res, nil)
+}
+
+// A guest acting through a shared link can never hand out more than that link grants them.
+// When they edit an existing link, they may only narrow its permissions: its path, password,
+// recipients, expiry and url stay as the owner set them.
+func shareRestrictToGuest(parent Share, s *Share) error {
+	if parent.CanShare == false {
+		return ErrPermissionDenied
+	}
+	existing, err := model.ShareGet(s.Id)
+	if err == nil {
+		if existing.Backend != parent.Backend || strings.HasPrefix(existing.Path, parent.Path) == false {
+			return ErrPermissionDenied
+		}
+		if shareGrantsMore(*s, existing) {
+			return ErrPermissionDenied
+		}
+		s.Path = existing.Path
+		s.Password = nil
+		if existing.Password != nil {
+			s.Password = NewString(PASSWORD_DUMMY)
+		}
+		s.Users = existing.Users
+		s.Expire = existing.Expire
+		s.Url = existing.Url
+	} else if err != ErrNotFound {
+		return err
+	} else {
+		p := filepath.ToSlash(filepath.Clean(s.Path))
+		if strings.HasSuffix(s.Path, "/") && p != "/" {
+			p += "/"
+		}
+		if strings.HasPrefix(p, parent.Path) == false {
+			return ErrPermissionDenied
+		}
+		s.Path = p
+		if parent.Expire != nil && (s.Expire == nil || *s.Expire > *parent.Expire) {
+			s.Expire = parent.Expire
+		}
+	}
+	if shareGrantsMore(*s, parent) {
+		return ErrPermissionDenied
+	}
+	return nil
+}
+
+func shareGrantsMore(s Share, limit Share) bool {
+	return (s.CanRead && !limit.CanRead) ||
+		(s.CanWrite && !limit.CanWrite) ||
+		(s.CanUpload && !limit.CanUpload) ||
+		(s.CanShare && !limit.CanShare) ||
+		(s.CanManageOwn && !limit.CanManageOwn)
 }
 
 func ShareDelete(ctx *App, res http.ResponseWriter, req *http.Request) {
