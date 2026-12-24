@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path"
 	"strings"
 	"text/template"
 	"time"
@@ -434,9 +435,9 @@ func SessionAuthMiddleware(ctx *App, res http.ResponseWriter, req *http.Request)
 		SendErrorResult(res, ErrNotValid)
 		return
 	}
-	redirectURI := templateBind["next"]
-	if redirectURI == "" {
-		redirectURI = WithBase("/")
+	redirectURI := WithBase("/")
+	if next := templateBind["next"]; isLocalRedirect(next) {
+		redirectURI = next
 	}
 	http.SetCookie(res, applyCookieRules(http.Cookie{ // TODO: deprecate SSOCookieName
 		Name:   SSOCookieName,
@@ -454,6 +455,27 @@ func SessionAuthMiddleware(ctx *App, res http.ResponseWriter, req *http.Request)
 		redirectURI += "#bearer=" + obfuscate
 	}
 	http.Redirect(res, req, redirectURI, http.StatusTemporaryRedirect)
+}
+
+// isLocalRedirect accepts only absolute paths to pages on this site. The session token can be
+// appended to the redirect, so anything a browser could resolve to another origin must be refused,
+// including "//host", "/\host" and paths carrying control characters browsers strip out. API routes
+// are refused too as some of them redirect to third parties and the fragment would follow along.
+func isLocalRedirect(next string) bool {
+	if !strings.HasPrefix(next, "/") || strings.HasPrefix(next, "//") {
+		return false
+	}
+	for _, r := range next {
+		if r == '\\' || r < 0x20 || r == 0x7f {
+			return false
+		}
+	}
+	u, err := url.Parse(next)
+	if err != nil || u.Scheme != "" || u.Host != "" || u.User != nil || u.Opaque != "" {
+		return false
+	}
+	p := TrimBase(path.Clean(u.Path))
+	return p != "/api" && !strings.HasPrefix(p, "/api/")
 }
 
 func applyCookieRules(cookie http.Cookie, req *http.Request) *http.Cookie {
