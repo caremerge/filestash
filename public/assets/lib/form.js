@@ -19,15 +19,21 @@ export function mutateForm(formSpec, formState) {
     return formSpec;
 }
 
+function createError(type, path, level) {
+    const $error = createElement("<div></div>");
+    $error.textContent = `ERR: node[${type}] path[${path.join(".")}] level[${level}]`;
+    return $error;
+}
+
 async function createFormNodes(node, { renderNode, renderLeaf, renderInput, path = [], level = 0 }) {
     // CASE 0: invalid form spec
     if (typeof node !== "object") {
-        return [createElement(`<div>ERR: node[${typeof node}] path[${path.join(".")}] level[${level}]</div>`)];
+        return [createError(typeof node, path, level)];
     }
     const $list = [];
     for (const key of Object.keys(node)) {
         if (typeof node[key] !== "object") {
-            $list.push(createElement(`<div>ERR: node[${typeof node[key]}] path[${path.join(".")}] level[${level}]</div>`));
+            $list.push(createError(typeof node[key], path, level));
         }
         // CASE 1: non leaf node
         else if (typeof node[key].type !== "string") {

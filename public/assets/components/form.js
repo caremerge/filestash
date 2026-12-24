@@ -1,4 +1,5 @@
 import { createElement } from "../lib/skeleton/index.js";
+import { qs } from "../lib/dom.js";
 import { gid } from "../lib/random.js";
 import { ApplicationError } from "../lib/error.js";
 
@@ -18,11 +19,13 @@ export function formTmpl(options = {}) {
                 if ($el) return $el;
             }
             const { label } = opts;
-            return createElement(`
+            const $fieldset = createElement(`
                 <fieldset>
-                    <legend class="no-select">${format(label)}</legend>
+                    <legend class="no-select"></legend>
                 </fieldset>
             `);
+            qs($fieldset, "legend").textContent = format(label);
+            return $fieldset;
         },
         renderLeaf: (opts) => {
             if (renderLeaf) {
@@ -30,11 +33,9 @@ export function formTmpl(options = {}) {
                 if ($el) return $el;
             }
             const { label } = opts;
-            return createElement(`
-                <label>
-                    ${format(label)}
-                </label>
-            `);
+            const $label = createElement(`<label></label>`);
+            $label.textContent = format(label);
+            return $label;
         },
         renderInput,
         formatLabel: format
