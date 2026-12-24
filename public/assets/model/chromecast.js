@@ -1,3 +1,5 @@
+import ajax from "../lib/ajax.js";
+
 export async function init() {
     if (!window.CONFIG["enable_chromecast"]) {
         return Promise.resolve();
@@ -33,15 +35,19 @@ export const Chromecast = new class ChromecastManager {
         return target.toString();
     }
 
-    createRequest(mediaInfo) {
-        if (!window.BEARER_TOKEN) throw new Error("Invalid account");
-        // TODO: it would be much much nicer to set the authorization from an HTTP header
-        // but this would require to create a custom web receiver app, setup accounts on
-        // google, etc,... Until that happens, we're setting the authorization within the
-        // url. Once we have that app, the authorisation will come from a customData field
-        // of a chrome.cast.media.LoadRequest
+    async createRequest(mediaInfo) {
+        // The default receiver cannot send headers, so the media url has to carry its own
+        // credential. It is a capability scoped to that one file, never the user session.
         const target = new URL(mediaInfo.contentId);
-        target.searchParams.append("authorization", window.BEARER_TOKEN);
+        const params = new URLSearchParams({ path: target.searchParams.get("path") || "" });
+        const share = target.searchParams.get("share");
+        if (share) params.set("share", share);
+        const { responseJSON } = await ajax({
+            url: "api/session/cast?" + params.toString(),
+            method: "GET",
+            responseType: "json",
+        }).toPromise();
+        target.searchParams.set("cast", responseJSON.result);
         mediaInfo.contentId = target.toString();
         return new window.chrome.cast.media.LoadRequest(mediaInfo);
     }

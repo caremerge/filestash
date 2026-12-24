@@ -9,9 +9,6 @@ export function getSession() {
         responseType: "json"
     }).pipe(
         rxjs.map(({ responseJSON }) => responseJSON.result),
-        rxjs.tap(({ authorization }) => {
-            if (authorization) window.BEARER_TOKEN = authorization;
-        }),
     );
 }
 
