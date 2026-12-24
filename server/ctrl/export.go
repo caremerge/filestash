@@ -19,6 +19,50 @@ import (
 //go:generate go run ../generator/emacs-el.go
 var EmacsElConfig string = ""
 
+// Org documents come from users, so their export must not run code or read
+// server files. A LaTeX engine fed such a document can read any file the
+// process can (kpathsea's openin_any=p is bypassed through variable expansion
+// in file names), which is why PDF export is not offered and formula images
+// are never rendered. This is evaluated after emacs.el so it also applies to
+// emacs.el files written by older releases.
+const emacsExportLockdown = `(progn
+  (setq enable-local-variables nil
+        enable-local-eval nil
+        org-export-use-babel nil
+        org-export-allow-bind-keywords nil)
+  (defun filestash--drop-eval-macros (templates)
+    (mapcar (lambda (m)
+              (if (and (stringp (cdr m)) (string-prefix-p "(eval" (cdr m) t))
+                  (cons (car m) "")
+                m))
+            templates))
+  (advice-add 'org-macro--set-templates :filter-args
+              (lambda (args) (cons (filestash--drop-eval-macros (car args)) (cdr args))))
+  (advice-add 'org-macro-expand :filter-args
+              (lambda (args) (list (car args) (filestash--drop-eval-macros (cadr args)))))
+  (advice-add 'org-link-expand-abbrev :around
+              (lambda (orig link)
+                (let ((org-link-abbrev-alist-local
+                       (seq-filter (lambda (a) (and (stringp (cdr a)) (not (string-match-p "%(" (cdr a)))))
+                                   org-link-abbrev-alist-local)))
+                  (funcall orig link))))
+  (advice-add 'org-create-formula-image :override
+              (lambda (&rest _) (error "LaTeX rendering is disabled"))))`
+
+func emacsExport(emacsPath string, orgPath string, exportFn string, preload ...string) *exec.Cmd {
+	args := []string{"--no-init-file", "--batch"}
+	for _, expr := range preload {
+		args = append(args, "--eval", expr)
+	}
+	args = append(
+		args,
+		"--load", GetAbsolutePath(CONFIG_PATH+"emacs.el"),
+		"--eval", emacsExportLockdown,
+		orgPath, "-f", exportFn,
+	)
+	return exec.Command(emacsPath, args...)
+}
+
 func FileExport(ctx *App, res http.ResponseWriter, req *http.Request) {
 	http.SetCookie(res, &http.Cookie{
 		Name:   "download",
@@ -27,7 +71,6 @@ func FileExport(ctx *App, res http.ResponseWriter, req *http.Request) {
 		Path:   "/",
 	})
 	header := res.Header()
-	query := req.URL.Query()
 	p := mux.Vars(req)
 	mimeType := fmt.Sprintf("%s/%s", p["mtype0"], p["mtype1"])
 	path, err := PathBuilder(ctx, strings.Replace(req.URL.Path, fmt.Sprintf("/api/export/%s/%s/%s", p["share"], p["mtype0"], p["mtype1"]), "", 1))
@@ -73,61 +116,22 @@ func FileExport(ctx *App, res http.ResponseWriter, req *http.Request) {
 		}
 
 		if mimeType == "text/html" {
-			cmd = exec.Command(
-				emacsPath, "--no-init-file", "--batch",
-				"--eval", "(setq org-html-extension \"org\")",
-				"--load", GetAbsolutePath(CONFIG_PATH+"emacs.el"),
-				tmpPath+"/index.org", "-f", "org-html-export-to-html",
-			)
+			cmd = emacsExport(emacsPath, tmpPath+"/index.org", "org-html-export-to-html", "(setq org-html-extension \"org\")")
 			outPath = "index.org.org"
-		} else if mimeType == "application/pdf" {
-			cmd = exec.Command(
-				emacsPath, "--no-init-file", "--batch",
-				"--load", GetAbsolutePath(CONFIG_PATH+"emacs.el"),
-				tmpPath+"/index.org", "-f", "org-latex-export-to-pdf",
-			)
-			if query.Get("mode") == "beamer" {
-				cmd = exec.Command(
-					emacsPath, "--no-init-file", "--batch",
-					"--load", GetAbsolutePath(CONFIG_PATH+"emacs.el"),
-					tmpPath+"/index.org", "-f", "org-beamer-export-to-pdf",
-				)
-			}
-			outPath = "index.pdf"
 		} else if mimeType == "text/calendar" {
-			cmd = exec.Command(
-				emacsPath, "--no-init-file", "--batch",
-				"--load", GetAbsolutePath(CONFIG_PATH+"emacs.el"),
-				tmpPath+"/index.org", "-f", "org-icalendar-export-to-ics",
-			)
+			cmd = emacsExport(emacsPath, tmpPath+"/index.org", "org-icalendar-export-to-ics")
 			outPath = "index.ics"
 		} else if mimeType == "text/plain" {
-			cmd = exec.Command(
-				emacsPath, "--no-init-file", "--batch",
-				"--load", GetAbsolutePath(CONFIG_PATH+"emacs.el"),
-				tmpPath+"/index.org", "-f", "org-ascii-export-to-ascii",
-			)
+			cmd = emacsExport(emacsPath, tmpPath+"/index.org", "org-ascii-export-to-ascii")
 			outPath = "index.txt"
 		} else if mimeType == "text/x-latex" {
-			cmd = exec.Command(
-				emacsPath, "--no-init-file", "--batch",
-				"--load", GetAbsolutePath(CONFIG_PATH+"emacs.el"),
-				tmpPath+"/index.org", "-f", "org-latex-export-to-latex",
-			)
+			cmd = emacsExport(emacsPath, tmpPath+"/index.org", "org-latex-export-to-latex")
 			outPath = "index.tex"
 		} else if mimeType == "text/markdown" {
-			cmd = exec.Command(
-				emacsPath, "--no-init-file", "--batch",
-				"--load", GetAbsolutePath(CONFIG_PATH+"emacs.el"),
-				tmpPath+"/index.org", "-f", "org-md-export-to-markdown",
-			)
+			cmd = emacsExport(emacsPath, tmpPath+"/index.org", "org-md-export-to-markdown")
 			outPath = "index.md"
 		} else if mimeType == "application/vnd.oasis.opendocument.text" {
-			cmd = exec.Command(
-				emacsPath, "--no-init-file", "--batch",
-				"--load", GetAbsolutePath(CONFIG_PATH+"emacs.el"),
-				tmpPath+"/index.org", "-f", "org-odt-export-to-odt",
-			)
+			cmd = emacsExport(emacsPath, tmpPath+"/index.org", "org-odt-export-to-odt")
 			outPath = "index.odt"
 		} else if mimeType == "text/org" {
 			outPath = "index.org"

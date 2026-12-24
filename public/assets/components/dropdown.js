@@ -39,11 +39,6 @@ export default class ComponentDropdown extends HTMLElement {
       </li>
       <li>
         <div>
-          <a target="_blank" href="/api/export/private/application/pdf/README.org">Export as PDF</a>
-        </div>
-      </li>
-      <li>
-        <div>
           <a target="_blank" href="/api/export/private/text/markdown/README.org">Export as Markdown</a>
         </div>
       </li>
@@ -65,11 +60,6 @@ export default class ComponentDropdown extends HTMLElement {
       <li>
         <div>
           <a target="_blank" download="README.odt" href="/api/export/private/application/vnd.oasis.opendocument.text/README.org">Export as Open office</a>
-        </div>
-      </li>
-      <li>
-        <div>
-          <a target="_blank" download="README.pdf" href="/api/export/private/application/pdf/README.org?mode=beamer">Export as Beamer</a>
         </div>
       </li>
     </ul>
