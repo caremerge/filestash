@@ -69,18 +69,13 @@ function loadGeoJSON(map, content) {
             if (n > 10000) return;
             const { group = "global", ...props } = feature.properties || {};
             const featureObject = (function() {
-                if (props["name"]) shape = shape.bindPopup(props["name"]);
+                if (props["name"]) shape = shape.bindPopup(textPopup(props["name"]));
                 switch (props["popup::type"]) {
                 case "text":
-                    shape = shape.bindPopup(props["popup::content"]);
+                    shape = shape.bindPopup(textPopup(props["popup::content"]));
                     break;
                 case "html":
-                    shape = shape.bindPopup((function() {
-                        const $richLabel = window.L.DomUtil.create("div", "");
-                        $richLabel.innerHTML = props["popup::content"];
-                        if ($richLabel.querySelector("script")) $richLabel.innerHTML = `__BLOCKED_CONTENT__`;
-                        return $richLabel;
-                    })(), {
+                    shape = shape.bindPopup(htmlPopup(props["popup::content"]), {
                         className: "leaflet-measure-resultpopup",
                         autoPanPadding: [10, 10],
                     });
@@ -106,7 +101,57 @@ function loadGeoJSON(map, content) {
     // display everything
     Object.keys(overlay).forEach((key) => overlay[key].addTo(map));
     delete overlay["global"];
-    if (Object.keys(overlay).length > 0) window.L.control.layers({}, overlay).addTo(map);
+    if (Object.keys(overlay).length > 0) window.L.control.layers({}, textLabels(overlay)).addTo(map);
+}
+
+// Leaflet renders string popup content and layer control labels with innerHTML,
+// so anything coming from the file is handed over as DOM nodes or escaped text.
+export function textPopup(value) {
+    const $label = document.createElement("div");
+    $label.textContent = String(value ?? "");
+    return $label;
+}
+
+const HTML_POPUP_TAGS = new Set([
+    "B", "I", "U", "S", "EM", "STRONG", "SMALL", "MARK", "SUB", "SUP", "BR", "HR",
+    "P", "DIV", "SPAN", "PRE", "CODE", "BLOCKQUOTE", "H1", "H2", "H3", "H4", "H5", "H6",
+    "UL", "OL", "LI", "DL", "DT", "DD", "TABLE", "CAPTION", "THEAD", "TBODY", "TFOOT", "TR", "TH", "TD",
+]);
+const HTML_POPUP_DROPPED_TAGS = new Set(["SCRIPT", "STYLE", "TEMPLATE", "TEXTAREA", "TITLE"]);
+
+export function htmlPopup(html) {
+    const $label = document.createElement("div");
+    const doc = new DOMParser().parseFromString(String(html ?? ""), "text/html");
+    const copy = ($from, $to) => $from.childNodes.forEach(($node) => {
+        if ($node.nodeType === Node.TEXT_NODE) {
+            $to.appendChild(document.createTextNode($node.nodeValue));
+        } else if ($node.nodeType !== Node.ELEMENT_NODE || HTML_POPUP_DROPPED_TAGS.has($node.tagName)) {
+            // comments, scripts, styles and the like are left out entirely
+        } else if (HTML_POPUP_TAGS.has($node.tagName) && $node.namespaceURI === "http://www.w3.org/1999/xhtml") {
+            // attributes are never copied: no event handlers, urls or styles survive
+            copy($node, $to.appendChild(document.createElement($node.tagName)));
+        } else {
+            copy($node, $to);
+        }
+    });
+    copy(doc.body, $label);
+    return $label;
+}
+
+function escapeHTML(str) {
+    return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+}
+
+export function textLabels(layers) {
+    return Object.keys(layers).reduce((acc, name) => {
+        acc[escapeHTML(name)] = layers[name];
+        return acc;
+    }, {});
 }
 
 function loadWMS(map, content) {
@@ -127,5 +172,5 @@ function loadWMS(map, content) {
     });
     map.setView([0, 0], 1);
     window.L.tileLayer.wms(svcURL, { layers: _layer }).addTo(map);
-    window.L.control.layers(baseLayers, {}).addTo(map);
+    window.L.control.layers(textLabels(baseLayers), {}).addTo(map);
 }
