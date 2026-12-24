@@ -191,13 +191,54 @@ func _extractAuthorization(req *http.Request) (token string) {
 			token = strings.TrimPrefix(req.Header.Get("Authorization"), "Bearer ")
 		}
 	}
-	// strategy 3: Authorization query param
-	if token == "" {
-		if auth := req.URL.Query().Get("authorization"); auth != "" {
-			token = auth
-		}
-	}
 	return token
+}
+
+const CAST_TOKEN_TTL = 4 * time.Hour
+
+type castToken struct {
+	Session map[string]string `json:"session"`
+	Path    string            `json:"path"`
+	Expire  int64             `json:"expire"`
+}
+
+// NewCastToken issues a capability a cast device can put in the "cast" query parameter
+// to read the file at path, and nothing else, without holding the user session.
+func NewCastToken(session map[string]string, path string) (string, error) {
+	b, err := json.Marshal(castToken{
+		Session: session,
+		Path:    path,
+		Expire:  time.Now().Add(CAST_TOKEN_TTL).Unix(),
+	})
+	if err != nil {
+		return "", err
+	}
+	return EncryptString(SECRET_KEY_DERIVATE_FOR_CAST, string(b))
+}
+
+func _extractCastSession(req *http.Request, token string) (map[string]string, error) {
+	if Config.Get("features.protection.enable_chromecast").Bool() == false {
+		return nil, ErrNotAuthorized
+	} else if req.Method != http.MethodGet && req.Method != http.MethodHead {
+		return nil, ErrNotAuthorized
+	} else if req.URL.Path != WithBase("/api/files/cat") {
+		return nil, ErrNotAuthorized
+	}
+	str, err := DecryptString(SECRET_KEY_DERIVATE_FOR_CAST, token)
+	if err != nil {
+		return nil, ErrNotAuthorized
+	}
+	var cast castToken
+	if err = json.Unmarshal([]byte(str), &cast); err != nil {
+		return nil, ErrNotAuthorized
+	} else if time.Now().Unix() > cast.Expire {
+		return nil, ErrNotAuthorized
+	} else if cast.Path == "" || req.URL.Query().Get("path") != cast.Path {
+		return nil, ErrNotAuthorized
+	} else if len(cast.Session) == 0 {
+		return nil, ErrNotAuthorized
+	}
+	return cast.Session, nil
 }
 
 func _extractShareId(req *http.Request) string {
@@ -304,17 +345,22 @@ func _extractSession(req *http.Request, ctx *App) (map[string]string, error) {
 		return session, err
 	}
 
-	if ctx.Authorization == "" {
+	if ctx.Authorization != "" {
+		str, err = DecryptString(SECRET_KEY_DERIVATE_FOR_USER, ctx.Authorization)
+		if err != nil {
+			// This typically happen when changing the secret key
+			Log.Debug("middleware::session decrypt error '%s'", err.Error())
+			return session, ErrNotAuthorized
+		}
+		if err = json.Unmarshal([]byte(str), &session); err != nil {
+			return session, err
+		}
+	} else if token := req.URL.Query().Get("cast"); token != "" {
+		if session, err = _extractCastSession(req, token); err != nil {
+			return make(map[string]string), err
+		}
+	} else {
 		return session, nil
-	}
-	str, err = DecryptString(SECRET_KEY_DERIVATE_FOR_USER, ctx.Authorization)
-	if err != nil {
-		// This typically happen when changing the secret key
-		Log.Debug("middleware::session decrypt error '%s'", err.Error())
-		return session, ErrNotAuthorized
-	}
-	if err = json.Unmarshal([]byte(str), &session); err != nil {
-		return session, err
 	}
 	t, err := time.Parse(time.RFC3339, session["timestamp"])
 	if err != nil {

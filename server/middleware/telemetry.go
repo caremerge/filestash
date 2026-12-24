@@ -44,7 +44,7 @@ func logger(ctx App, res http.ResponseWriter, req *http.Request) {
 			Scheme:     req.URL.Scheme,
 			Host:       req.Host,
 			Method:     req.Method,
-			RequestURI: req.RequestURI,
+			RequestURI: redactRequestURI(req),
 			Proto:      req.Proto,
 			Status:     obj.status,
 			UserAgent:  req.Header.Get("User-Agent"),
@@ -86,6 +86,17 @@ func logger(ctx App, res http.ResponseWriter, req *http.Request) {
 			Log.Stdout("HTTP %3d %3s %6.1fms %s", point.Status, point.Method, point.Duration, point.RequestURI)
 		}
 	}
+}
+
+func redactRequestURI(req *http.Request) string {
+	query := req.URL.Query()
+	if query.Get("cast") == "" {
+		return req.RequestURI
+	}
+	query.Set("cast", "*****")
+	u := *req.URL
+	u.RawQuery = query.Encode()
+	return u.RequestURI()
 }
 
 func (this *Telemetry) Record(point LogEntry) {

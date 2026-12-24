@@ -20,10 +20,9 @@ import (
 )
 
 type Session struct {
-	Home          *string `json:"home,omitempty"`
-	IsAuth        bool    `json:"is_authenticated"`
-	Backend       string  `json:"backendID"`
-	Authorization string  `json:"authorization,omitempty"`
+	Home    *string `json:"home,omitempty"`
+	IsAuth  bool    `json:"is_authenticated"`
+	Backend string  `json:"backendID"`
 }
 
 func SessionGet(ctx *App, res http.ResponseWriter, req *http.Request) {
@@ -44,10 +43,32 @@ func SessionGet(ctx *App, res http.ResponseWriter, req *http.Request) {
 	r.IsAuth = true
 	r.Home = NewString(home)
 	r.Backend = GenerateID(ctx.Session)
-	if ctx.Share.Id == "" && Config.Get("features.protection.enable_chromecast").Bool() {
-		r.Authorization = ctx.Authorization
-	}
 	SendSuccessResult(res, r)
+}
+
+func SessionCast(ctx *App, res http.ResponseWriter, req *http.Request) {
+	if ctx.Share.Id != "" || Config.Get("features.protection.enable_chromecast").Bool() == false {
+		SendErrorResult(res, ErrNotAllowed)
+		return
+	} else if model.CanRead(ctx) == false {
+		SendErrorResult(res, ErrPermissionDenied)
+		return
+	}
+	path := req.URL.Query().Get("path")
+	if path == "" {
+		SendErrorResult(res, ErrNotValid)
+		return
+	} else if _, err := PathBuilder(ctx, path); err != nil {
+		SendErrorResult(res, err)
+		return
+	}
+	token, err := middleware.NewCastToken(ctx.Session, path)
+	if err != nil {
+		Log.Debug("session::cast '%s'", err.Error())
+		SendErrorResult(res, ErrNotValid)
+		return
+	}
+	SendSuccessResult(res, token)
 }
 
 func SessionAuthenticate(ctx *App, res http.ResponseWriter, req *http.Request) {
