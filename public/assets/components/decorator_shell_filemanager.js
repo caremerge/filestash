@@ -15,11 +15,12 @@ export default function(ctrl) {
         <div class="component_filemanager_shell" style="flex-direction:row">
             <div data-bind="sidebar"></div>
             <div style="width:100%;display: flex; flex-direction: column;">
-                <component-breadcrumb path="${urlToPath(history.state.previous)}"></component-breadcrumb>
+                <component-breadcrumb></component-breadcrumb>
                 <div data-bind="filemanager-children"></div>
             </div>
         </div>
     `);
+    qs($page, "component-breadcrumb").setAttribute("path", urlToPath(history.state.previous));
 
     return async function(render) {
         render($page);
