@@ -2,11 +2,13 @@ diff --git a/public/assets/pages/filespage/thing.js b/public/assets/pages/filesp
 index dd4f69ec..3bdcb97c 100644
 --- a/public/assets/pages/filespage/thing.js
 +++ b/public/assets/pages/filespage/thing.js
-@@ -35,6 +35,20 @@ export function init() {
+@@ -35,6 +35,22 @@ export function init() {
      };
  }
  
-+window.onDownload = function(e, self) {
++document.addEventListener("click", (e) => {
++    const self = e.target instanceof Element && e.target.closest(".component_thing > .component_action");
++    if (!self) return;
 +    e.preventDefault(); e.stopPropagation();
 +    const path = self.parentElement.getAttribute("data-path");
 +    const $link = document.createElement("a");
@@ -18,16 +20,16 @@ index dd4f69ec..3bdcb97c 100644
 +    );
 +    $link.click();
 +    $link.remove();
-+};
++}, true);
 +
  const $tmpl = createElement(`
      <a href="__TEMPLATE__" class="component_thing no-select" draggable="false" data-link>
          <div class="component_checkbox"><input name="select" type="checkbox"><span class="indicator"></span></div>
-@@ -46,6 +60,15 @@ const $tmpl = createElement(`
+@@ -46,6 +62,15 @@ const $tmpl = createElement(`
              </span></span>
          </span>
          <span class="component_datetime"></span>
-+        <div class="component_action" onclick="onDownload(event, this)">
++        <div class="component_action">
 +            <span><img class="component_icon" draggable="false" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzODQgNTEyIj4KICA8cGF0aCBmaWxsPSIjZjJmMmYyIiBkPSJNIDM2MCw0NjAgSCAyNCBDIDEwLjcsNDYwIDAsNDUzLjMgMCw0NDAgdiAtMTIgYyAwLC0xMy4zIDEwLjcsLTIwIDI0LC0yMCBoIDMzNiBjIDEzLjMsMCAyNCw2LjcgMjQsMjAgdiAxMiBjIDAsMTMuMyAtMTAuNywyMCAtMjQsMjAgeiIgLz4KICA8cGF0aCBmaWxsPSIjZjJmMmYyIiBkPSJNIDIyNi41NTM5LDIzNC44ODQyOCBWIDUyLjk0MzI4MyBjIDAsLTYuNjI3IC01LjM3MywtMTIgLTEyLC0xMiBoIC00NCBjIC02LjYyNywwIC0xMiw1LjM3MyAtMTIsMTIgViAyMzQuODg0MjggaCAtNTIuMDU5IGMgLTIxLjM4MiwwIC0zMi4wOSwyNS44NTEgLTE2Ljk3MSw0MC45NzEgbCA4Ni4wNTksODYuMDU5IGMgOS4zNzMsOS4zNzMgMjQuNTY5LDkuMzczIDMzLjk0MSwwIGwgODYuMDU5LC04Ni4wNTkgYyAxNS4xMTksLTE1LjExOSA0LjQxMSwtNDAuOTcxIC0xNi45NzEsLTQwLjk3MSB6IiAvPgo8L3N2Zz4K" alt="download"></span>
 +        </div>
 +        <style>

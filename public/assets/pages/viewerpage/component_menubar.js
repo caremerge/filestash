@@ -14,11 +14,12 @@ export default class ComponentMenubar extends HTMLElement {
         this.innerHTML = `
             <div class="container">
                 <span>
-                    <div class="titlebar" style="opacity:0">${getFilename()}</div>
+                    <div class="titlebar" style="opacity:0"></div>
                     <div class="action-item no-select"></div>
                 </span>
             </div>
         `;
+        assert.type(this.querySelector(".titlebar"), HTMLElement).textContent = getFilename();
         if (new URLSearchParams(location.search).get("nav") === "false") {
             const $container = assert.type(this.firstElementChild, HTMLElement);
             $container.classList.add("inherit-width");
@@ -54,13 +55,16 @@ export function buttonDownload(name, link) {
     };
     const $el = createElement(`
         <span class="download-button">
-            <a href="${link}" download="${name}">
+            <a>
                 <img class="component_icon" draggable="false" src="${ICON.DOWNLOAD}" alt="download_white">
             </a>
         </span>
     `);
     const $img = qs($el, "img");
-    qs($el, "a").onclick = () => {
+    const $link = qs($el, "a");
+    $link.setAttribute("href", link);
+    $link.setAttribute("download", name);
+    $link.onclick = () => {
         document.cookie = "download=yes; path=/; max-age=120;";
         $img.setAttribute("src", ICON.LOADING);
         const id = setInterval(() => {
