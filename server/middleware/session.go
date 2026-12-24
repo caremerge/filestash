@@ -26,7 +26,13 @@ func LoggedInOnly(fn HandlerFunc) HandlerFunc {
 
 func AdminOnly(fn HandlerFunc) HandlerFunc {
 	return HandlerFunc(func(ctx *App, res http.ResponseWriter, req *http.Request) {
-		if admin := Config.Get("auth.admin").String(); admin != "" {
+		if admin := Config.Get("auth.admin").String(); admin == "" {
+			c, err := req.Cookie(COOKIE_NAME_SETUP)
+			if err != nil || IsValidSetupToken(c.Value) == false {
+				SendErrorResult(res, NewError("Missing setup token, open the setup link printed in the server logs", 403))
+				return
+			}
+		} else {
 			c, err := req.Cookie(COOKIE_NAME_ADMIN)
 			if err != nil {
 				SendErrorResult(res, ErrPermissionDenied)

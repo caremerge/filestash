@@ -12,6 +12,7 @@ var (
 	COOKIE_NAME_AUTH  = "auth"
 	COOKIE_NAME_PROOF = "proof"
 	COOKIE_NAME_ADMIN = "admin"
+	COOKIE_NAME_SETUP = "setup"
 	COOKIE_PATH_ADMIN = "/admin/api/"
 	COOKIE_PATH       = "/api/"
 	URL_SETUP         = "/admin/setup"

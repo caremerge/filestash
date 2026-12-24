@@ -1,6 +1,7 @@
 package common
 
 import (
+	"crypto/subtle"
 	"encoding/json"
 	"fmt"
 	"github.com/tidwall/gjson"
@@ -14,7 +15,8 @@ import (
 )
 
 var (
-	Config Configuration
+	Config     Configuration
+	setupToken = RandomString(32)
 )
 
 type Configuration struct {
@@ -53,6 +55,18 @@ func InitConfig() {
 	Config = NewConfiguration()
 	Config.Load()
 	Config.Initialise()
+	if Config.Get("auth.admin").String() == "" {
+		Log.Stdout("SYST WARN No admin password is configured, complete the setup from %s?token=%s", URL_SETUP, setupToken)
+	}
+}
+
+// The admin API is only reachable with this token until an admin password exists. It is
+// regenerated on every start and only ever disclosed through the server log.
+func IsValidSetupToken(token string) bool {
+	if token == "" {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(token), []byte(setupToken)) == 1
 }
 
 func NewConfiguration() Configuration {
