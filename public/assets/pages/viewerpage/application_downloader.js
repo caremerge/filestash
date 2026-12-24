@@ -14,14 +14,16 @@ export default async function(render) {
         <div class="component_filedownloader">
             <component-menubar></component-menubar>
             <div class="download_button no-select">
-                <a download="${getFilename()}" href="${getDownloadUrl()}">${t("DOWNLOAD")}</a>
+                <a>${t("DOWNLOAD")}</a>
                 <component-icon name="loading" class="hidden"></component-icon>
             </div>
         </div>
     `);
+    const $link = qs($page, "a");
+    $link.setAttribute("download", getFilename());
+    $link.setAttribute("href", getDownloadUrl());
     render(transition($page));
 
-    const $link = qs($page, "a");
     const $loading = qs($page, "component-icon");
     const setLoading = (isLoading) => {
         isLoading ? $loading.classList.remove("hidden") : $loading.classList.add("hidden");

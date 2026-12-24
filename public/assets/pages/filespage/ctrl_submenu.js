@@ -225,7 +225,7 @@ function componentRight(render) {
         rxjs.filter((selections) => selections.length === 0),
         rxjs.mergeMap(() => getState$().pipe(rxjs.first())),
         rxjs.map(({ view, sort }) => render(createFragment(`
-            <form style="display: inline-block;" onsubmit="event.preventDefault()">
+            <form style="display: inline-block;">
                 <input class="hidden" placeholder="${t("search")}" name="q" style="
                     background: transparent;
                     border: none;
@@ -314,6 +314,7 @@ function componentRight(render) {
                 }),
             ),
             // feature: search box
+            rxjs.fromEvent(qs($page, "form"), "submit").pipe(preventDefault()),
             rxjs.merge(
                 rxjs.merge(
                     onClick(qs($page, `[data-action="search"]`)),

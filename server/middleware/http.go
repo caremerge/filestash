@@ -42,28 +42,12 @@ func IndexHeaders(fn HandlerFunc) HandlerFunc {
 		header.Set("X-XSS-Protection", "1; mode=block")
 		header.Set("X-Powered-By", fmt.Sprintf("Filestash/%s.%s <https://filestash.app>", APP_VERSION, BUILD_DATE))
 
-		cspHeader := "default-src 'none'; "
-		cspHeader += "style-src 'self' 'unsafe-inline' blob:; "
-		cspHeader += "font-src 'self' data: blob:; "
-		cspHeader += "manifest-src 'self'; "
-		cspHeader += "script-src 'self' 'sha256-JNAde5CZQqXtYRLUk8CGgyJXo6C7Zs1lXPPClLM1YM4=' 'sha256-9/gQeQaAmVkFStl6tfCbHXn8mr6PgtxlH+hEp685lzY=' 'sha256-ER9LZCe8unYk8AJJ2qopE+rFh7OUv8QG5q3h6jZeoSk='; "
-		if Config.Get("features.protection.enable_chromecast").Bool() {
-			cspHeader += "script-src-elem 'self' 'unsafe-inline' https://www.gstatic.com http://www.gstatic.com; "
-		}
-		cspHeader += "img-src 'self' blob: data: https://maps.wikimedia.org; "
-		cspHeader += "connect-src 'self'; "
-		cspHeader += "object-src 'self'; "
-		cspHeader += "media-src 'self' blob:; "
-		cspHeader += "worker-src 'self' blob:; "
-		cspHeader += "form-action 'self'; base-uri 'self'; "
-		cspHeader += "frame-src 'self'; "
 		if ori := Config.Get("features.protection.iframe").String(); ori == "" {
-			cspHeader += "frame-ancestors 'none';"
 			header.Set("X-Frame-Options", "DENY")
-		} else {
-			cspHeader += fmt.Sprintf("frame-ancestors %s;", ori)
 		}
-		// header.Set("Content-Security-Policy", cspHeader)
+		// a hash based script-src can't match the templated inline boot scripts,
+		// so only inline event handler attributes are blocked
+		header.Set("Content-Security-Policy", "script-src-attr 'none'")
 		fn(ctx, res, req)
 	})
 }
