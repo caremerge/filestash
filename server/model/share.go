@@ -66,9 +66,11 @@ func ShareGet(id string) (Share, error) {
 func ShareUpsert(p *Share) error {
 	if p.Password != nil {
 		if *p.Password == PASSWORD_DUMMY {
-			if s, err := ShareGet(p.Id); err != nil {
-				p.Password = s.Password
+			s, err := ShareGet(p.Id)
+			if err != nil && err != ErrNotFound {
+				return err
 			}
+			p.Password = s.Password
 		} else {
 			hashedPassword, _ := bcrypt.GenerateFromPassword([]byte(*p.Password), bcrypt.DefaultCost)
 			p.Password = NewString(string(hashedPassword))
@@ -91,7 +93,7 @@ func ShareUpsert(p *Share) error {
 		}
 	}
 
-	stmt, err = DB.Prepare("INSERT INTO Share(id, related_backend, related_path, params, auth) VALUES($1, $2, $3, $4, $5) ON CONFLICT(id) DO UPDATE SET related_backend = $2, related_path = $3, params = $4")
+	stmt, err = DB.Prepare("INSERT INTO Share(id, related_backend, related_path, params, auth) VALUES($1, $2, $3, $4, $5) ON CONFLICT(id) DO UPDATE SET related_backend = $2, related_path = $3, params = $4 WHERE Share.related_backend = excluded.related_backend")
 	if err != nil {
 		return err
 	}
@@ -116,8 +118,16 @@ func ShareUpsert(p *Share) error {
 		CanWrite:     p.CanWrite,
 		CanUpload:    p.CanUpload,
 	})
-	_, err = stmt.Exec(p.Id, p.Backend, p.Path, j, p.Auth)
-	return err
+	r, err := stmt.Exec(p.Id, p.Backend, p.Path, j, p.Auth)
+	if err != nil {
+		return err
+	}
+	if n, err := r.RowsAffected(); err != nil {
+		return err
+	} else if n == 0 {
+		return ErrPermissionDenied
+	}
+	return nil
 }
 
 func ShareDelete(id string) error {
