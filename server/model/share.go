@@ -2,7 +2,6 @@ package model
 
 import (
 	"bytes"
-	"crypto/tls"
 	"database/sql"
 	"encoding/json"
 	. "github.com/mickael-kerjean/filestash/server/common"
@@ -200,9 +199,7 @@ func ShareProofVerifier(s Share, proof Proof) (Proof, error) {
 		m.SetHeader("To", proof.Value)
 		m.SetHeader("Subject", "Your verification code")
 		m.SetBody("text/html", b.String())
-		d := gomail.NewDialer(email.Hostname, email.Port, email.Username, email.Password)
-		d.TLSConfig = &tls.Config{InsecureSkipVerify: true}
-		if err := d.DialAndSend(m); err != nil {
+		if err := sendMail(email.Hostname, email.Port, email.Username, email.Password, m); err != nil {
 			Log.Error("Sendmail error: %v", err)
 			Log.Error("Verification code '%s'", code)
 			return p, NewError("Couldn't send email", 500)
