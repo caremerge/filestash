@@ -70,7 +70,8 @@ async function componentMap(render, { metadata }) {
     const DMSToDD = (d) => {
         if (!d || d.length !== 4) return null;
         const [degrees, minutes, seconds, direction] = d;
-        const dd = degrees + minutes/60 + seconds/(60*60);
+        const dd = Number(degrees) + Number(minutes)/60 + Number(seconds)/(60*60);
+        if (!Number.isFinite(dd)) return null;
         return direction === "S" || direction === "W" ? -dd : dd;
     };
     const lat = DMSToDD(metadata.location[0]);
@@ -201,12 +202,17 @@ function componentMore(render, { metadata }) {
         case "undefined":
         case "thumbnail":
             break;
-        default: $all.appendChild(createElement(`
-            <div class="meta_key">
-                <div class="title">${formatKey(key)}: </div>
-                <div class="value">${formatValue(key)}</div>
-            </div>
-        `));
+        default: {
+            const $meta = createElement(`
+                <div class="meta_key">
+                    <div class="title"></div>
+                    <div class="value"></div>
+                </div>
+            `);
+            qs($meta, ".title").textContent = `${formatKey(key)}: `;
+            qs($meta, ".value").textContent = String(formatValue(key));
+            $all.appendChild($meta);
+        }
         }
     });
     qs($page, ".more_container").appendChild($all);
