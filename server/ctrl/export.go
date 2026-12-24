@@ -167,8 +167,9 @@ func FileExport(ctx *App, res http.ResponseWriter, req *http.Request) {
 			return
 		}
 		header.Set("Content-Type", mimeType)
+		header.Set("X-Content-Type-Options", "nosniff")
 		header.Set("X-XSS-Protection", "1; mode=block")
-		header.Set("Content-Security-Policy", "script-src 'unsafe-inline' 'unsafe-eval' orgmode.org")
+		header.Set("Content-Security-Policy", exportContentSecurityPolicy(mimeType))
 		io.Copy(res, f)
 		return
 	} else if strings.HasPrefix(reqMimeType, "image/") {
@@ -185,4 +186,15 @@ func FileExport(ctx *App, res http.ResponseWriter, req *http.Request) {
 
 	SendErrorResult(res, ErrNotImplemented)
 	return
+}
+
+// org documents can embed raw html (export blocks, snippets, #+HTML_HEAD, #+ATTR_HTML)
+// which emacs copies verbatim into the output. The html export is served from the same
+// origin as the api, so it must never run scripts: the sandbox gives it an opaque origin
+// and default-src 'none' blocks scripts, frames, plugins and network calls.
+func exportContentSecurityPolicy(mimeType string) string {
+	if mimeType == "text/html" {
+		return "default-src 'none'; style-src * 'unsafe-inline'; img-src * data:; font-src * data:; form-action 'none'; base-uri 'none'; sandbox"
+	}
+	return "script-src 'none'"
 }
