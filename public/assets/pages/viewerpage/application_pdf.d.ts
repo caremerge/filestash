@@ -1,6 +1,6 @@
 interface Window {
     pdfjsLib: {
-        getDocument: (url: string) => { promise: Promise<any> };
+        getDocument: (src: string | { url: string, isEvalSupported?: boolean }) => { promise: Promise<any> };
         GlobalWorkerOptions: {
             workerSrc: string;
         };

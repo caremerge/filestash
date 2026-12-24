@@ -56,7 +56,10 @@ async function ctrlPDFJs(render) {
     const createBr = () => $container.appendChild(document.createElement("br"));
     const removeLoader = createLoader($container);
     const base = qs(document.head, "base").getAttribute("href");
-    effect(rxjs.from(window.pdfjsLib.getDocument(base + getDownloadUrl()).promise).pipe(
+    effect(rxjs.from(window.pdfjsLib.getDocument({
+        url: base + getDownloadUrl(),
+        isEvalSupported: false,
+    }).promise).pipe(
         removeLoader,
         rxjs.mergeMap(async(pdf) => {
             createBr();
