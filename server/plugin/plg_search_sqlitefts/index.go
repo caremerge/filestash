@@ -27,14 +27,15 @@ type SqliteSearch struct {
 func (this SqliteSearch) Query(app App, path string, keyword string) ([]IFile, error) {
 	files := []IFile{}
 
+	path = EnforceDirectory(path)
+	if inSessionDirectory(&app, path) == false {
+		return files, ErrPermissionDenied
+	}
+
 	// extract our search indexer
 	s := SProc.HintLs(&app, path)
 	if s == nil {
 		return files, ErrNotReachable
-	}
-
-	if path == "" {
-		path = "/"
 	}
 
 	rows, err := s.DB.Query(

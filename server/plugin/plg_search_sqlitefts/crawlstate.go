@@ -5,6 +5,7 @@ import (
 	"context"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"sync"
 
 	. "github.com/mickael-kerjean/filestash/server/common"
@@ -21,7 +22,23 @@ type SearchProcess struct {
 	mu  sync.RWMutex
 }
 
+// The index is shared by every session on the same storage account, so hints
+// from a session limited to a folder must not reach beyond that folder.
+func inSessionDirectory(app *App, path string) bool {
+	root := EnforceDirectory(app.Session["path"])
+	if root == "/" {
+		return true
+	}
+	if strings.HasPrefix(path, "/") == false || filepath.ToSlash(filepath.Clean(path)) != strings.TrimSuffix(path, "/") {
+		return false
+	}
+	return strings.HasPrefix(path, root)
+}
+
 func (this *SearchProcess) HintLs(app *App, path string) *SearchIndexer {
+	if inSessionDirectory(app, path) == false {
+		return nil
+	}
 	id := GenerateID(app.Session)
 
 	// try to find the search indexer among the existing ones
@@ -94,6 +111,9 @@ func (this *SearchProcess) HintLs(app *App, path string) *SearchIndexer {
 }
 
 func (this *SearchProcess) HintRm(app *App, path string) {
+	if inSessionDirectory(app, path) == false {
+		return
+	}
 	id := GenerateID(app.Session)
 	this.mu.RLock()
 	for i := len(this.idx) - 1; i >= 0; i-- {
@@ -106,6 +126,9 @@ func (this *SearchProcess) HintRm(app *App, path string) {
 }
 
 func (this *SearchProcess) HintFile(app *App, path string) {
+	if inSessionDirectory(app, path) == false {
+		return
+	}
 	id := GenerateID(app.Session)
 	this.mu.RLock()
 	for i := len(this.idx) - 1; i >= 0; i-- {
