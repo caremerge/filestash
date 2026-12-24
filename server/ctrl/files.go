@@ -692,20 +692,34 @@ func FileDownloader(ctx *App, res http.ResponseWriter, req *http.Request) {
 }
 
 func FileExtract(ctx *App, res http.ResponseWriter, req *http.Request) {
-	if model.CanRead(ctx) == false {
+	// extraction overwrites existing files: upload-only shares, which FileSave
+	// limits to creating new files, are refused
+	if model.CanRead(ctx) == false || model.CanEdit(ctx) == false {
 		Log.Debug("extract::permission 'permission denied'")
 		SendErrorResult(res, ErrPermissionDenied)
 		return
 	}
+	var err error
 	paths := req.URL.Query()["path"]
+	for i := 0; i < len(paths); i++ {
+		if paths[i], err = PathBuilder(ctx, paths[i]); err != nil {
+			Log.Debug("extract::path '%s'", err.Error())
+			SendErrorResult(res, err)
+			return
+		}
+	}
 	for _, auth := range Hooks.Get.AuthorisationMiddleware() {
 		for i := 0; i < len(paths); i++ {
-			if err := auth.Mkdir(ctx, paths[i]); err != nil {
-				Log.Debug("extract::permission::mkdir %s", err.Error())
+			if err := auth.Cat(ctx, paths[i]); err != nil {
+				Log.Info("extract::auth::cat %s", err.Error())
+				SendErrorResult(res, ErrNotAuthorized)
+				return
+			} else if err := auth.Mkdir(ctx, paths[i]); err != nil {
+				Log.Info("extract::auth::mkdir %s", err.Error())
 				SendErrorResult(res, ErrNotAuthorized)
 				return
 			} else if err := auth.Save(ctx, paths[i]); err != nil {
-				Log.Debug("extract::permission::Save %s", err.Error())
+				Log.Info("extract::auth::save %s", err.Error())
 				SendErrorResult(res, ErrNotAuthorized)
 				return
 			}
@@ -713,17 +727,13 @@ func FileExtract(ctx *App, res http.ResponseWriter, req *http.Request) {
 	}
 
 	c, cancel := context.WithTimeout(ctx.Context, time.Duration(zip_timeout())*time.Second)
-	extractPath := func(base string, path string) (string, error) {
-		base = filepath.Dir(base)
-		path = filepath.Join(base, path)
-		if strings.HasPrefix(path, base) == false {
-			return "", ErrFilesystemError
-		}
-		return path, nil
+	defer cancel()
+	type extractEntry struct {
+		file *zip.File
+		path string
 	}
 	extractZip := func(path string) (err error) {
 		if err = c.Err(); err != nil {
-			cancel()
 			return ErrTimeout
 		}
 
@@ -735,10 +745,13 @@ func FileExtract(ctx *App, res http.ResponseWriter, req *http.Request) {
 		f, err := os.CreateTemp("", "tmpzip.*.zip")
 		if err != nil {
 			Log.Debug("extract::create_temp '%s'", err.Error())
-			return nil
+			return err
 		}
 		defer os.Remove(f.Name())
-		io.Copy(f, zipFile)
+		defer f.Close()
+		if _, err = io.Copy(f, zipFile); err != nil {
+			return err
+		}
 		s, err := f.Stat()
 		if err != nil {
 			return err
@@ -747,62 +760,85 @@ func FileExtract(ctx *App, res http.ResponseWriter, req *http.Request) {
 		if err != nil {
 			return err
 		}
-		isFolderAlreadyCreated := map[string]bool{
-			fmt.Sprintf("%s/", filepath.Dir(path)): true,
+
+		// STEP1: resolve every output path from the archive before touching
+		// the backend, so authorisation covers exactly what gets written
+		base := filepath.Dir(path)
+		basePrefix := base
+		if strings.HasSuffix(basePrefix, "/") == false {
+			basePrefix += "/"
 		}
-		for _, f := range r.File {
+		folders := []string{}
+		files := []extractEntry{}
+		isFolderPlanned := map[string]bool{}
+		for _, zf := range r.File {
+			p := filepath.Join(base, zf.Name)
+			if p != base && strings.HasPrefix(p, basePrefix) == false {
+				Log.Debug("extract::chroot '%s'", zf.Name)
+				return ErrFilesystemError
+			}
+			dir := p
+			if zf.FileInfo().IsDir() == false {
+				if p == base {
+					return ErrFilesystemError
+				}
+				dir = filepath.Dir(p)
+				files = append(files, extractEntry{file: zf, path: p})
+			}
+			parents := []string{}
+			for d := dir; d != base; d = filepath.Dir(d) {
+				parents = append(parents, d+"/")
+			}
+			for i := len(parents) - 1; i >= 0; i-- {
+				if isFolderPlanned[parents[i]] {
+					continue
+				}
+				isFolderPlanned[parents[i]] = true
+				folders = append(folders, parents[i])
+			}
+		}
+
+		// STEP2: authorise every output path
+		for _, auth := range Hooks.Get.AuthorisationMiddleware() {
+			for _, d := range folders {
+				if err = auth.Mkdir(ctx, d); err != nil {
+					Log.Info("extract::auth::mkdir path['%s'] => '%s'", d, err.Error())
+					return ErrNotAuthorized
+				}
+			}
+			for _, e := range files {
+				if err = auth.Save(ctx, e.path); err != nil {
+					Log.Info("extract::auth::save path['%s'] => '%s'", e.path, err.Error())
+					return ErrNotAuthorized
+				}
+			}
+		}
+
+		// STEP3: write exactly what was authorised
+		for _, d := range folders {
+			if err := ctx.Backend.Mkdir(d); err != nil {
+				Log.Debug("extract::mkdir err %s", err.Error())
+			}
+		}
+		for _, e := range files {
 			time.Sleep(2 * time.Millisecond)
 			if err = c.Err(); err != nil {
-				cancel()
 				return ErrTimeout
 			}
-			// STEP1: ensure the underlying folders exists
-			spl := strings.Split(f.Name, "/")
-			for i, p := range spl {
-				if p == "" {
-					continue
-				}
-				p = strings.Join(spl[0:i], "/")
-				p, err = extractPath(path, p)
-				if strings.HasSuffix(p, "/") == false {
-					p += "/"
-				}
-				if isFolderAlreadyCreated[p] {
-					continue
-				}
-				isFolderAlreadyCreated[p] = true
-				if err := ctx.Backend.Mkdir(p); err != nil {
-					Log.Debug("extract::mkdir err %s", err.Error())
-				}
+			rc, err := e.file.Open()
+			if err != nil {
+				Log.Debug("extract::fopen %s", err.Error())
+				return err
 			}
-			// STEP2: create the file
-			if f.FileInfo().IsDir() == false {
-				p, err := extractPath(path, f.Name)
-				if err != nil {
-					Log.Debug("extract::chroot %s", err.Error())
-					return err
-				}
-				rc, err := f.Open()
-				if err != nil {
-					Log.Debug("extract::fopen %s", err.Error())
-					return err
-				}
-				err = ctx.Backend.Save(p, rc)
-				rc.Close()
-				if err != nil {
-					Log.Debug("extract::save err %s", err.Error())
-				}
+			err = ctx.Backend.Save(e.path, rc)
+			rc.Close()
+			if err != nil {
+				Log.Debug("extract::save err %s", err.Error())
 			}
 		}
 		return nil
 	}
-	var err error
 	for i := 0; i < len(paths); i++ {
-		if paths[i], err = PathBuilder(ctx, paths[i]); err != nil {
-			Log.Debug("extract::path '%s'", err.Error())
-			SendErrorResult(res, err)
-			return
-		}
 		if err = extractZip(paths[i]); err != nil {
 			SendErrorResult(res, err)
 			return
