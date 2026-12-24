@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"html"
 	"net/http"
 	"net/url"
 	"os"
@@ -291,7 +292,7 @@ func SessionAuthMiddleware(ctx *App, res http.ResponseWriter, req *http.Request)
 			Log.Error("entrypoint - %s", err.Error())
 			res.Header().Set("Content-Type", "text/html; charset=utf-8")
 			res.WriteHeader(http.StatusOK)
-			res.Write([]byte(Page(err.Error())))
+			res.Write([]byte(Page(html.EscapeString(err.Error()))))
 		}
 		return
 	}
