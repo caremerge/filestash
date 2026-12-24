@@ -716,7 +716,7 @@ func FileExtract(ctx *App, res http.ResponseWriter, req *http.Request) {
 	extractPath := func(base string, path string) (string, error) {
 		base = filepath.Dir(base)
 		path = filepath.Join(base, path)
-		if strings.HasPrefix(path, base) == false {
+		if isPathInside(path, base) == false || isPathInside(path, ctx.Session["path"]) == false {
 			return "", ErrFilesystemError
 		}
 		return path, nil
@@ -763,7 +763,10 @@ func FileExtract(ctx *App, res http.ResponseWriter, req *http.Request) {
 					continue
 				}
 				p = strings.Join(spl[0:i], "/")
-				p, err = extractPath(path, p)
+				if p, err = extractPath(path, p); err != nil {
+					Log.Debug("extract::chroot %s", err.Error())
+					return err
+				}
 				if strings.HasSuffix(p, "/") == false {
 					p += "/"
 				}
@@ -824,4 +827,16 @@ func PathBuilder(ctx *App, path string) (string, error) {
 		return "", ErrFilesystemError
 	}
 	return basePath, nil
+}
+
+// isPathInside reports whether path is dir itself or sits below it. Comparing
+// whole path components keeps a sibling such as "/home/alice_backup" from
+// passing as part of "/home/alice".
+func isPathInside(path string, dir string) bool {
+	rel, err := filepath.Rel(dir, path)
+	if err != nil {
+		return false
+	}
+	rel = filepath.ToSlash(rel)
+	return rel != ".." && strings.HasPrefix(rel, "../") == false
 }
