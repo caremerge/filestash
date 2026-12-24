@@ -39,21 +39,27 @@ export default function(render) {
     effect(cat().pipe(
         rxjs.map((content) => JSON.parse(content)),
         rxjs.mergeMap((formSpec) => rxjs.from(createForm(formSpec, formTmpl({
-            renderLeaf: ({ label, format, description, required }) => createElement(`
-                <label class="no-select">
-                    <div>
-                        <span>
-                            ${format(label)}
-                            ` + (required === true ? `<span class="mandatory">*</span>`: "") +`
-                        </span>
-                        <div data-bind="children"></div>
-                    </div>
-                    <div>
-                        <span class="nothing"></span>
-                        <div class="description">${description || ""}</div>
-                    </div>
-                </label>
-            `),
+            renderLeaf: ({ label, format, description, required }) => {
+                const $leaf = createElement(`
+                    <label class="no-select">
+                        <div>
+                            <span data-bind="label">
+                                ` + (required === true ? `<span class="mandatory">*</span>`: "") +`
+                            </span>
+                            <div data-bind="children"></div>
+                        </div>
+                        <div>
+                            <span class="nothing"></span>
+                            <div class="description"></div>
+                        </div>
+                    </label>
+                `);
+                const $label = qs($leaf, `[data-bind="label"]`);
+                $label.removeAttribute("data-bind");
+                $label.prepend(document.createTextNode(format(label)));
+                qs($leaf, ".description").textContent = description || "";
+                return $leaf;
+            },
         }))).pipe(
             applyMutation(qs($page, "form"), "replaceChildren"),
             rxjs.tap(() => {
