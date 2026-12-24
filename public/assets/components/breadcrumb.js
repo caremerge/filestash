@@ -1,7 +1,9 @@
+import { createElement } from "../lib/skeleton/index.js";
 import { toHref } from "../lib/skeleton/router.js";
 import { animate, slideYOut, slideYIn, opacityOut } from "../lib/animate.js";
 import { forwardURLParams } from "../lib/path.js";
 import assert from "../lib/assert.js";
+import { qs } from "../lib/dom.js";
 import { loadCSS } from "../helpers/loader.js";
 
 import { extractPath, isDir, isNativeFileUpload } from "../pages/filespage/helper.js";
@@ -72,9 +74,12 @@ class ComponentBreadcrumb extends HTMLElement {
         }
 
         // STEP2: setup the actual content
-        assert.type(this.querySelector(`[data-bind="path"]`), HTMLElement).innerHTML = pathChunks.map((chunk, idx) => {
+        // path chunks come straight from the URL: they must only ever reach the DOM as text
+        // or attribute values, never as markup
+        assert.type(this.querySelector(`[data-bind="path"]`), HTMLElement).replaceChildren(...pathChunks.map((chunk, idx) => {
             const label = idx === 0 ? (window.CONFIG["name"] || "Filestash") : chunk;
-            const link = pathChunks.slice(0, idx + 1).join("/") + "/";
+            const path = pathChunks.slice(0, idx + 1).join("/") + "/";
+            const link = pathChunks.slice(0, idx + 1).map((c) => encodeURIComponent(c)).join("/") + "/";
             const limitSize = (word, highlight = false) => {
                 if (highlight === true && word.length > 30) {
                     return word.substring(0, 12).trim() + "..." +
@@ -84,14 +89,19 @@ class ComponentBreadcrumb extends HTMLElement {
                 return word;
             };
             const isLast = idx === pathChunks.length - 1;
-            if (isLast) return `
-                <div class="component_path-element n${idx}">
-                    <div class="li component_path-element-wrapper">
-                        <div class="label">
-                            <div>${limitSize(label)}</div><span></span>
+            if (isLast) {
+                const $chunk = createElement(`
+                    <div class="component_path-element n${idx}">
+                        <div class="li component_path-element-wrapper">
+                            <div class="label">
+                                <div></div><span></span>
+                            </div>
                         </div>
                     </div>
-                </div>`;
+                `);
+                qs($chunk, ".label > div").textContent = limitSize(label);
+                return $chunk;
+            }
 
             const minify = (() => {
                 if (idx === 0) return false;
@@ -100,28 +110,25 @@ class ComponentBreadcrumb extends HTMLElement {
                 return true;
             })();
 
-            const tmpl = (() => {
-                if (minify) return `
-                    ...
-                    <span class="title">
-                        ${limitSize(label, true)}
-                    </span>
-                `;
-                return `<div>${limitSize(label)}</div>`;
-            })();
-
-            return `
-                <div class="component_path-element n${idx}" data-path="${pathChunks.slice(0, idx+1).join("/") + "/"}">
+            const $chunk = createElement(`
+                <div class="component_path-element n${idx}">
                     <div class="li component_path-element-wrapper">
-                        <a class="label" href="${forwardURLParams(toHref("/files") + link, ["share"])}" data-link>
-                            ${tmpl}
+                        <a class="label" data-link>
+                            ${minify ? "... <span class=\"title\"></span>" : "<div></div>"}
                         </a>
                         <div class="component_separator">
                             <img alt="path_separator" width="16" height="16" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABEAAAARCAYAAAA7bUf6AAAA30lEQVQ4T63T7Q2CMBAG4OuVPdQNcAPdBCYwDdclCAQ3ACfRDXQDZQMHgNRcAoYApfWjv0jIPX3b3gn4wxJjI03TUAhRBkGwV0o9ffaYIEVRrJumuQHA3ReaILxzl+bCkNZ660ozi/QQIl4BoCKieAmyIlyU53lkjCld0CIyhIwxSmt9nEvkRLgoyzIuPggh4iRJqjHkhXTQAwBWUsqNUoq/38sL+TlJf7lf38ngdU5EFNme2adPFgGGrR2LiGcAqIko/LhjeXbatuVOraWUO58hnJ1iRKx8AetxXPHH/1+y62USursaSgAAAABJRU5ErkJggg==">
                         </div>
                     </div>
-                </div>`;
-        }).join("");
+                </div>
+            `);
+            $chunk.setAttribute("data-path", path);
+            const $link = qs($chunk, "a.label");
+            $link.setAttribute("href", forwardURLParams(toHref("/files") + link, ["share"]));
+            if (minify) qs($link, ".title").textContent = limitSize(label, true);
+            else qs($link, "div").textContent = limitSize(label);
+            return $chunk;
+        }));
         this.setupDragDropTarget();
 
         // STEP3: entering animation for elements that got added in
