@@ -2,7 +2,10 @@ package plg_backend_ftp
 
 import (
 	"context"
+	"crypto/sha256"
+	"crypto/subtle"
 	"crypto/tls"
+	"encoding/hex"
 	"fmt"
 	. "github.com/mickael-kerjean/filestash/server/common"
 	//"github.com/secsy/goftp" <- FTP issue with microsoft FTP
@@ -84,17 +87,23 @@ func (f Ftp) Init(params map[string]string, app *App) (IBackend, error) {
 		}
 	}
 
-	connectStrategy := []string{"ftp", "ftps::implicit", "ftps::explicit"}
-	if strings.HasPrefix(params["hostname"], "ftp://") {
+	// Plaintext FTP is only used when explicitly requested with the ftp:// scheme,
+	// never as a fallback, so a network peer cannot downgrade the session.
+	connectStrategy := []string{"ftps::explicit", "ftps::implicit"}
+	host := params["hostname"]
+	if strings.HasPrefix(host, "ftp://") {
 		connectStrategy = []string{"ftp"}
-		params["hostname"] = strings.TrimPrefix(params["hostname"], "ftp://")
-	} else if strings.HasPrefix(params["hostname"], "ftps://") {
-		connectStrategy = []string{"ftps::implicit", "ftps::explicit"}
-		params["hostname"] = strings.TrimPrefix(params["hostname"], "ftps://")
+		host = strings.TrimPrefix(host, "ftp://")
+	} else if strings.HasPrefix(host, "ftps://") {
+		host = strings.TrimPrefix(host, "ftps://")
+	}
+	pin, err := parseFingerprint(params["fingerprint"])
+	if err != nil {
+		return nil, err
 	}
 
 	var backend *Ftp = nil
-	hostname := fmt.Sprintf("%s:%s", params["hostname"], params["port"])
+	hostname := fmt.Sprintf("%s:%s", host, params["port"])
 	cfgBuilder := func(timeout time.Duration, withTLS bool) goftp.Config {
 		cfg := goftp.Config{
 			User:               params["username"],
@@ -104,12 +113,7 @@ func (f Ftp) Init(params map[string]string, app *App) (IBackend, error) {
 		}
 		cfg.Timeout = timeout
 		if withTLS {
-			cfg.TLSConfig = &tls.Config{
-				InsecureSkipVerify:     true,
-				ClientSessionCache:     tls.NewLRUClientSessionCache(0),
-				SessionTicketsDisabled: false,
-				ServerName:             hostname,
-			}
+			cfg.TLSConfig = newTLSConfig(strings.Trim(host, "[]"), pin)
 		}
 		return cfg
 	}
@@ -185,6 +189,45 @@ func (f Ftp) Init(params map[string]string, app *App) (IBackend, error) {
 	return backend, nil
 }
 
+// parseFingerprint accepts a hex encoded SHA-256 digest of the server
+// certificate, optionally separated with colons as printed by openssl.
+func parseFingerprint(fingerprint string) ([]byte, error) {
+	fingerprint = strings.ReplaceAll(strings.TrimSpace(fingerprint), ":", "")
+	if fingerprint == "" {
+		return nil, nil
+	}
+	pin, err := hex.DecodeString(fingerprint)
+	if err != nil || len(pin) != sha256.Size {
+		return nil, NewError("Invalid certificate fingerprint, expected a SHA-256 digest", 400)
+	}
+	return pin, nil
+}
+
+func newTLSConfig(serverName string, pin []byte) *tls.Config {
+	cfg := &tls.Config{
+		ClientSessionCache:     tls.NewLRUClientSessionCache(0),
+		SessionTicketsDisabled: false,
+		ServerName:             serverName,
+	}
+	if pin != nil {
+		// a pinned certificate replaces chain verification for servers using
+		// a self signed or private CA certificate. VerifyConnection also runs
+		// on resumed sessions and data connections.
+		cfg.InsecureSkipVerify = true
+		cfg.VerifyConnection = func(cs tls.ConnectionState) error {
+			if len(cs.PeerCertificates) == 0 {
+				return ErrAuthenticationFailed
+			}
+			digest := sha256.Sum256(cs.PeerCertificates[0].Raw)
+			if subtle.ConstantTimeCompare(digest[:], pin) != 1 {
+				return ErrAuthenticationFailed
+			}
+			return nil
+		}
+	}
+	return cfg
+}
+
 func (f Ftp) LoginForm() Form {
 	return Form{
 		Elmnts: []FormElement{
@@ -212,7 +255,7 @@ func (f Ftp) LoginForm() Form {
 				Name:        "advanced",
 				Type:        "enable",
 				Placeholder: "Advanced",
-				Target:      []string{"ftp_path", "ftp_port", "ftp_conn"},
+				Target:      []string{"ftp_path", "ftp_port", "ftp_conn", "ftp_fingerprint"},
 			},
 			{
 				Id:          "ftp_path",
@@ -231,6 +274,12 @@ func (f Ftp) LoginForm() Form {
 				Name:        "conn",
 				Type:        "number",
 				Placeholder: "Number of connections",
+			},
+			{
+				Id:          "ftp_fingerprint",
+				Name:        "fingerprint",
+				Type:        "text",
+				Placeholder: "Certificate SHA-256 fingerprint",
 			},
 		},
 	}
