@@ -10,7 +10,18 @@ import (
 func FileSearch(ctx *App, res http.ResponseWriter, req *http.Request) {
 	path, err := PathBuilder(ctx, req.URL.Query().Get("path"))
 	if err != nil {
-		path = "/"
+		SendErrorResult(res, err)
+		return
+	}
+	path = EnforceDirectory(path)
+	if strings.HasPrefix(path, EnforceDirectory(ctx.Session["path"])) == false {
+		SendErrorResult(res, ErrPermissionDenied)
+		return
+	}
+	// a share pointing to a file derives its session path from the request
+	if ctx.Share.Id != "" && strings.HasPrefix(path, EnforceDirectory(ctx.Share.Path)) == false {
+		SendErrorResult(res, ErrPermissionDenied)
+		return
 	}
 	q := req.URL.Query().Get("q")
 	if model.CanRead(ctx) == false {
