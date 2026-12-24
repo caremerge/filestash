@@ -2,8 +2,12 @@ package plg_authenticate_passthrough
 
 import (
 	"fmt"
-	. "github.com/mickael-kerjean/filestash/server/common"
+	"html"
 	"net/http"
+	"net/url"
+	"text/template"
+
+	. "github.com/mickael-kerjean/filestash/server/common"
 )
 
 func init() {
@@ -36,15 +40,18 @@ func (this Admin) Setup() Form {
 
 func (this Admin) EntryPoint(idpParams map[string]string, req *http.Request, res http.ResponseWriter) error {
 	res.Header().Set("Content-Type", "text/html; charset=utf-8")
-	getParams := "?label=" + req.URL.Query().Get("label") + "&state=" + req.URL.Query().Get("state")
+	getParams := url.Values{}
+	getParams.Set("label", req.URL.Query().Get("label"))
+	getParams.Set("state", req.URL.Query().Get("state"))
+	authURL := WithBase("/api/session/auth/") + "?" + getParams.Encode()
 	switch idpParams["strategy"] {
 	case "direct":
 		res.WriteHeader(http.StatusOK)
-		res.Write([]byte(Page(`<h2 style="display:none;">PASSTHROUGH</h2><script>location.href = "` + WithBase("/api/session/auth/") + getParams + `"</script>`)))
+		res.Write([]byte(Page(`<h2 style="display:none;">PASSTHROUGH</h2><script>location.href = "` + template.JSEscapeString(authURL) + `"</script>`)))
 	case "password_only":
 		res.WriteHeader(http.StatusOK)
 		res.Write([]byte(Page(`
-      <form action="` + WithBase("/api/session/auth/"+getParams) + `" method="post">
+      <form action="` + html.EscapeString(authURL) + `" method="post">
         <label>
           <input type="password" name="password" value="" placeholder="Password" />
         </label>
@@ -53,7 +60,7 @@ func (this Admin) EntryPoint(idpParams map[string]string, req *http.Request, res
 	case "username_and_password":
 		res.WriteHeader(http.StatusOK)
 		res.Write([]byte(Page(`
-      <form action="` + WithBase("/api/session/auth/"+getParams) + `" method="post">
+      <form action="` + html.EscapeString(authURL) + `" method="post">
         <label>
           <input type="text" name="user" value="" placeholder="User" />
         </label>
@@ -64,7 +71,7 @@ func (this Admin) EntryPoint(idpParams map[string]string, req *http.Request, res
       </form>`)))
 	default:
 		res.WriteHeader(http.StatusNotFound)
-		res.Write([]byte(Page(fmt.Sprintf("Unknown strategy: '%s'", idpParams["strategy"]))))
+		res.Write([]byte(Page(fmt.Sprintf("Unknown strategy: '%s'", html.EscapeString(idpParams["strategy"])))))
 	}
 	return nil
 }
