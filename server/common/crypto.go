@@ -17,7 +17,6 @@ import (
 	"os"
 	"runtime"
 	"sort"
-	"sync"
 )
 
 var (
@@ -137,6 +136,10 @@ func EncryptAESGCM(key []byte, plaintext []byte) ([]byte, error) {
 	}
 
 	nonce := GCMNonce.Next()
+	if nonce == nil {
+		Log.Error("common::crypto failed to generate nonce")
+		return nil, ErrNotValid
+	}
 	if gcm.NonceSize() != len(nonce) {
 		Log.Error("common::crypto nonce size isn't '12' but '%d'", gcm.NonceSize())
 		return nil, ErrNotValid
@@ -238,29 +241,20 @@ func GenerateMachineID() string {
 }
 
 type NonceGenerator struct {
-	current []byte
-	count   int
-	*sync.Mutex
+	size int
 }
 
 func NewNonceGenerator(size int) NonceGenerator {
-	firstNonce := make([]byte, size)
-	io.ReadFull(rand.Reader, firstNonce)
-	var m sync.Mutex
-	return NonceGenerator{firstNonce, size, &m}
+	return NonceGenerator{size}
 }
 
-func (this *NonceGenerator) Next() []byte {
-	this.Lock()
-	newNonce := make([]byte, this.count)
-	for i := len(this.current) - 1; i >= 0; i-- {
-		if this.current[i] < 255 {
-			this.current[i] += 1
-			break
-		}
-		this.current[i] = 0
+// Next returns a freshly allocated random nonce, or nil if the system random
+// source fails. No state is shared between calls, so concurrent callers never
+// observe or mutate each other's nonce.
+func (this NonceGenerator) Next() []byte {
+	nonce := make([]byte, this.size)
+	if _, err := io.ReadFull(rand.Reader, nonce); err != nil {
+		return nil
 	}
-	newNonce = this.current
-	this.Unlock()
-	return newNonce
+	return nonce
 }
