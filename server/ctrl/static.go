@@ -137,9 +137,23 @@ func ServeBackofficeHandler(ctx *App, res http.ResponseWriter, req *http.Request
 		ServeFile("/")(ctx, res, req)
 		return
 	}
-	if url != URL_SETUP && Config.Get("auth.admin").String() == "" {
-		http.Redirect(res, req, URL_SETUP, http.StatusTemporaryRedirect)
-		return
+	if Config.Get("auth.admin").String() == "" {
+		if url != URL_SETUP {
+			http.Redirect(res, req, URL_SETUP, http.StatusTemporaryRedirect)
+			return
+		}
+		if token := req.URL.Query().Get("token"); IsValidSetupToken(token) {
+			http.SetCookie(res, &http.Cookie{
+				Name:     COOKIE_NAME_SETUP,
+				Value:    token,
+				Path:     COOKIE_PATH_ADMIN,
+				MaxAge:   60 * 60,
+				HttpOnly: true,
+				SameSite: http.SameSiteStrictMode,
+			})
+			http.Redirect(res, req, URL_SETUP, http.StatusSeeOther)
+			return
+		}
 	}
 	preloadScripts := []string{
 		"/admin/assets/boot/router_backoffice.js", "/admin/assets/boot/router_backoffice.js", "/admin/assets/boot/ctrl_boot_backoffice.js", "/admin/assets/boot/common.js",

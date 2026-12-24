@@ -99,8 +99,10 @@ func SecureOrigin(fn HandlerFunc) HandlerFunc {
 			fn(ctx, res, req)
 			return
 		} else if apiKey := req.URL.Query().Get("key"); apiKey != "" { // API Access
-			fn(ctx, res, req)
-			return
+			if _, err := VerifyApiKey(apiKey); err == nil {
+				fn(ctx, res, req)
+				return
+			}
 		}
 
 		Log.Warning("Intrusion detection: %s - %s", RetrievePublicIp(req), req.URL.String())
