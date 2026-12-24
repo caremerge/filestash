@@ -1,5 +1,4 @@
-import { Session } from "./session";
-import { currentShare, objectGet } from "../helpers/";
+import { currentShare, http_get, objectGet } from "../helpers/";
 
 class ChromecastManager {
     init() {
@@ -34,17 +33,14 @@ class ChromecastManager {
     }
 
     createRequest(mediaInfo) {
-        let prior = Promise.resolve();
-        if (!Session.authorization) prior = Session.currentUser();
-        return prior.then(() => {
-            if (!Session.authorization) throw new Error("Invalid account");
-            // TODO: it would be much much nicer to set the authorization from an HTTP header
-            // but this would require to create a custom web receiver app, setup accounts on
-            // google, etc,... Until that happens, we're setting the authorization within the
-            // url. Once we have that app, the authorisation will come from a customData field
-            // of a chrome.cast.media.LoadRequest
-            const target = new URL(mediaInfo.contentId);
-            target.searchParams.append("authorization", Session.authorization);
+        // The default receiver cannot send headers, so the media url has to carry its own
+        // credential. It is a capability scoped to that one file, never the user session.
+        const target = new URL(mediaInfo.contentId);
+        const params = new URLSearchParams({ path: target.searchParams.get("path") || "" });
+        const share = target.searchParams.get("share");
+        if (share) params.set("share", share);
+        return http_get("/api/session/cast?" + params.toString()).then((data) => {
+            target.searchParams.set("cast", data.result);
             mediaInfo.contentId = target.toString();
             return new chrome.cast.media.LoadRequest(mediaInfo);
         });

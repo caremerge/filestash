@@ -135,13 +135,12 @@ function buttonChromecast(filename, downloadURL) {
         media.metadata.images = [
             new window.chrome.cast.Image(location.origin + "/" + toHref("/assets/icons/photo.png")),
         ];
-        try {
-            const req = Chromecast.createRequest(media);
-            session.loadMedia(req);
-        } catch (err) {
-            console.error(err);
-            notification.error(t("Cannot establish a connection"));
-        }
+        Chromecast.createRequest(media)
+            .then((req) => session.loadMedia(req))
+            .catch((err) => {
+                console.error(err);
+                notification.error(t("Cannot establish a connection"));
+            });
     };
 
     context.addEventListener(
