@@ -29,34 +29,24 @@ RUN apt-get update > /dev/null && \
 FROM debian:stable-slim
 MAINTAINER mickael@kerjean.me
 COPY --from=builder_backend /home/dist/ /app/
+# org-mode: html and markdown export, from the checked out source
+COPY --from=builder_prepare /home/filestash/server/.assets/emacs/htmlize.el /home/filestash/server/.assets/emacs/ox-gfm.el /usr/share/emacs/site-lisp/
 WORKDIR "/app"
 RUN apt-get update > /dev/null && \
     apt-get install -y --no-install-recommends apt-utils && \
     apt-get install -y curl emacs-nox ffmpeg zip poppler-utils > /dev/null && \
-    # org-mode: html export
-    curl https://raw.githubusercontent.com/mickael-kerjean/filestash/master/server/.assets/emacs/htmlize.el > /usr/share/emacs/site-lisp/htmlize.el && \
-    # org-mode: markdown export
-    curl https://raw.githubusercontent.com/mickael-kerjean/filestash/master/server/.assets/emacs/ox-gfm.el > /usr/share/emacs/site-lisp/ox-gfm.el && \
-    # org-mode: pdf export (with a light latex distribution)
-    cd && apt-get install -y wget perl > /dev/null && \
-    export CTAN_REPO="http://mirror.las.iastate.edu/tex-archive/systems/texlive/tlnet" && \
-    curl -sL "https://yihui.name/gh/tinytex/tools/install-unx.sh" | sh && \
-    mv ~/.TinyTeX /usr/share/tinytex && \
-    /usr/share/tinytex/bin/$(uname -m)-linux/tlmgr install wasy && \
-    /usr/share/tinytex/bin/$(uname -m)-linux/tlmgr install ulem && \
-    /usr/share/tinytex/bin/$(uname -m)-linux/tlmgr install marvosym && \
-    /usr/share/tinytex/bin/$(uname -m)-linux/tlmgr install wasysym && \
-    /usr/share/tinytex/bin/$(uname -m)-linux/tlmgr install xcolor && \
-    /usr/share/tinytex/bin/$(uname -m)-linux/tlmgr install listings && \
-    /usr/share/tinytex/bin/$(uname -m)-linux/tlmgr install parskip && \
-    /usr/share/tinytex/bin/$(uname -m)-linux/tlmgr install float && \
-    /usr/share/tinytex/bin/$(uname -m)-linux/tlmgr install wrapfig && \
-    /usr/share/tinytex/bin/$(uname -m)-linux/tlmgr install sectsty && \
-    /usr/share/tinytex/bin/$(uname -m)-linux/tlmgr install capt-of && \
-    /usr/share/tinytex/bin/$(uname -m)-linux/tlmgr install epstopdf-pkg && \
-    /usr/share/tinytex/bin/$(uname -m)-linux/tlmgr install cm-super && \
-    ln -s /usr/share/tinytex/bin/$(uname -m)-linux/pdflatex /usr/local/bin/pdflatex && \
-    apt-get purge -y --auto-remove perl wget && \
+    # org-mode: pdf export. Everything comes from the signed debian archive, never from
+    # unverified downloads, as those binaries are run by the export
+    apt-get install -y --no-install-recommends texlive-latex-base texlive-latex-recommended texlive-fonts-recommended lmodern cm-super-minimal tipa > /dev/null && \
+    # ulem, wrapfig, sectsty, capt-of and framed only ship in much larger packages, so we only keep
+    # their .sty from the .deb that apt-get download has checked against the signed archive index
+    mkdir -p /tmp/texlive-extra /usr/local/share/texmf/tex/generic /usr/local/share/texmf/tex/latex && \
+    cd /tmp/texlive-extra && \
+    apt-get download texlive-plain-generic texlive-latex-extra > /dev/null && \
+    for deb in texlive-plain-generic_*.deb texlive-latex-extra_*.deb; do dpkg-deb -x "$deb" ./root || exit 1; done && \
+    for pkg in generic/ulem latex/wrapfig latex/sectsty latex/capt-of latex/framed; do cp -r "./root/usr/share/texlive/texmf-dist/tex/$pkg" "/usr/local/share/texmf/tex/$pkg" || exit 1; done && \
+    mktexlsr /usr/local/share/texmf > /dev/null && \
+    cd /app && rm -rf /tmp/texlive-extra && \
     # Cleanup
     find /usr/share/ -name 'doc' | xargs rm -rf && \
     find /usr/share/emacs -name '*.pbm' | xargs rm -f && \
